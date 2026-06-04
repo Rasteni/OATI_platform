@@ -1,0 +1,108 @@
+# ════════════════════════════════════════════════════════════════
+# Blueprint для Render.com — раскатывает Web Service + PostgreSQL.
+#
+# Развёртывание:
+#   1. Запушить репо на GitHub/GitLab
+#   2. На render.com → New → Blueprint → выбрать репозиторий
+#   3. Render автоматически создаст два ресурса:
+#      - oati-db (PostgreSQL, бесплатный)
+#      - oati-geo (Web Service, бесплатный, использует Postgres)
+#   4. Дозаполнить секреты (SECRET_KEY) в Environment вкладке
+#   5. После первого запуска создать админа через Shell:
+#        python -m app.scripts.create_user --username admin --role admin
+#
+# Важно про бесплатный план:
+#   - PostgreSQL бесплатно работает 30 дней. После — Render предлагает
+#     платный план или придётся пересоздать БД (данные потеряются).
+#   - Web Service засыпает после 15 мин простоя — первый запрос
+#     после простоя медленный (cold start ~30 сек).
+#
+# Локальный запуск не зависит от этого файла — используй docker-compose.yml
+# (там SQLite через ./data, всё работает без изменений).
+# ════════════════════════════════════════════════════════════════
+
+databases:
+  # Бесплатный PostgreSQL — данные сохраняются между рестартами Web Service.
+  # Free tier: 1 GB, истекает через 30 дней (политика Render).
+  - name: oati-db
+    plan: free
+    region: frankfurt   # тот же регион что и Web Service — иначе latency
+    databaseName: oati
+    user: oati
+
+services:
+  - type: web
+    name: oati-geo
+    runtime: docker
+    plan: free
+    region: frankfurt   # ближе всего к РФ из доступных. Альтернатива: oregon, singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Liveness (без БД) — Render считает сервис живым как только uvicorn отвечает.
+    # /api/health/ready вернул бы 503 пока БД не готова, и Render счёл бы сервис мёртвым.
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      # PORT задаёт сам Render автоматически — НЕ фиксируем его здесь,
+      # иначе можно перекрыть то, что Render слушает. Dockerfile CMD читает $PORT.
+      - key: PYTHONPATH
+        value: /app/backend
+
+      # ── ОСНОВНОЕ: подключение к PostgreSQL ──
+      # Render автоматически подставит сюда строку подключения к oati-db.
+      # Если потом перенесёшь на свой сервер — просто перебей DATABASE_URL,
+      # ИЛИ убери его — приложение само переключится на SQLite через DB_PATH.
+      - key: DATABASE_URL
+        fromDatabase:
+          name: oati-db
+          property: connectionString
+
+      # ── Fallback для SQLite ──
+      # Используется только если DATABASE_URL не задан.
+      # На бесплатном Render /tmp эфемерный — но мы и так на Postgres.
+      - key: DB_PATH
+        value: /tmp/oati.db
+
+      # ── Аутентификация (закрытый режим на проде) ──
+      - key: AUTH_REQUIRED
+        value: "true"          # требовать логин на все запросы
+      - key: COOKIE_SECURE
+        value: "true"          # Render даёт HTTPS — cookie только через него
+      - key: JWT_EXPIRE_MINUTES
+        value: "480"           # 8 часов
+
+      # ── Открытая регистрация ──
+      # На этапе демо / раннего внедрения — true (любой может создать
+      # себе аккаунт с ролью user). При полноценном внедрении в госструктуру —
+      # выставить false и создавать юзеров только через UI 👥 Пользователи.
+      - key: ALLOW_PUBLIC_REGISTRATION
+        value: "true"
+
+      # ── Секреты ──
+      # SECRET_KEY НЕ задаётся в файле — Render сгенерит при первом
+      # запуске (generateValue: true). Можно перезаписать вручную
+      # через UI: Environment → SECRET_KEY → Edit.
+      - key: SECRET_KEY
+        generateValue: true
+
+      # ── Первый админ (создаётся автоматически при пустой БД) ──
+      # Логин и пароль зашиты явно. После стабилизации рекомендуется
+      # сменить пароль через UI (🔑) и выставить ADMIN_FORCE_PASSWORD=false.
+      - key: DEFAULT_ADMIN_USERNAME
+        value: admin
+      - key: DEFAULT_ADMIN_PASSWORD
+        value: arseniy1
+      # ADMIN_FORCE_PASSWORD=true — при каждом старте сбрасывает пароль
+      # админа на DEFAULT_ADMIN_PASSWORD, даже если БД уже не пустая.
+      # Нужно чтобы гарантированно зайти, если БД осталась со старым
+      # (случайным) паролем от прошлого деплоя.
+      # ВАЖНО: пока true — смена пароля через UI откатится при рестарте.
+      # Когда залогинишься и всё стабильно — поставь false.
+      - key: ADMIN_FORCE_PASSWORD
+        value: "true"
+
+      # ── Rate limiting (защита /login от перебора) ──
+      - key: LOGIN_MAX_ATTEMPTS
+        value: "10"
+      - key: LOGIN_WINDOW_SECONDS
+        value: "300"

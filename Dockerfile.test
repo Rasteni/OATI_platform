@@ -1,0 +1,22 @@
+# Dockerfile для запуска тестов.
+# Используется через run_tests.sh — не основной образ.
+FROM python:3.12-slim
+
+WORKDIR /app/backend
+
+# Системные зависимости (нужны для pandas/numpy)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        gcc \
+    && rm -rf /var/lib/apt/lists/*
+
+# Копируем только requirements чтобы кешировался слой
+COPY backend/requirements.txt backend/requirements-dev.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-dev.txt
+
+# Код подмонтируется через volume в run_tests.sh
+# Поэтому здесь только зависимости
+
+ENV PYTHONPATH=/app/backend
+ENV DB_PATH=:memory:
+
+CMD ["pytest"]

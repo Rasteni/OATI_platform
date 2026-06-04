@@ -1,0 +1,61 @@
+# ════════════════════════════════════════════════════════════════
+# Локальный запуск с PostgreSQL — та же СУБД что на Render.
+# Поднимает два контейнера: postgres (db) и приложение (app).
+#
+#   docker compose up --build      — запустить
+#   docker compose down            — остановить (данные в volume сохранятся)
+#   docker compose down -v         — остановить И стереть БД (чистый старт)
+#
+# Данные Postgres лежат в именованном volume oati_pgdata (не в ./data).
+# ════════════════════════════════════════════════════════════════
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: oati_db
+    environment:
+      POSTGRES_USER: oati
+      POSTGRES_PASSWORD: oati_local_pwd
+      POSTGRES_DB: oati
+    volumes:
+      - oati_pgdata:/var/lib/postgresql/data
+    ports:
+      # Проброшен наружу — можно подключиться psql/DBeaver с хоста на localhost:5432
+      - "5432:5432"
+    healthcheck:
+      # Приложение стартует только когда Postgres реально готов принимать запросы
+      test: ["CMD-SHELL", "pg_isready -U oati -d oati"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  app:
+    build: .
+    container_name: oati_app
+    depends_on:
+      db:
+        condition: service_healthy   # ждём пока db пройдёт healthcheck
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./uploads:/app/uploads
+      - ./backend/app:/app/backend/app
+      - ./frontend:/app/frontend
+    environment:
+      # DATABASE_URL задан → приложение использует PostgreSQL (как на Render).
+      # Хост "db" — это имя сервиса выше, Docker резолвит его во внутренний IP.
+      DATABASE_URL: postgresql://oati:oati_local_pwd@db:5432/oati
+      PYTHONPATH: /app/backend
+      # Дефолтный админ для локалки
+      DEFAULT_ADMIN_USERNAME: admin
+      DEFAULT_ADMIN_PASSWORD: arseniy1
+      ADMIN_FORCE_PASSWORD: "true"
+      ALLOW_PUBLIC_REGISTRATION: "true"
+      # ── Чтобы вернуться на SQLite: закомментируй DATABASE_URL выше
+      #    и раскомментируй две строки ниже + volume ./data ──
+      # DB_PATH: /app/data/oati.db
+    restart: unless-stopped
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+volumes:
+  oati_pgdata:
