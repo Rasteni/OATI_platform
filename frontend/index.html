@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ОАТИ · Геоаналитика</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css?v=20260561" />
+</head>
+<body>
+
+<div class="app">
+  <!-- ════════════ HEADER ════════════ -->
+  <header>
+    <div class="brand">
+      <div class="brand-logo">OA</div>
+      <span class="brand-name">ОАТИ</span>
+      <span class="brand-sub">Геоаналитика · Москва</span>
+    </div>
+
+    <div class="view-tabs">
+      <button class="tab active" data-view="map">Карта</button>
+      <button class="tab" data-view="analytics">Дашборд</button>
+      <button class="tab" data-view="layers">Слои</button>
+    </div>
+
+    <div class="kpi-bar">
+      <div class="kpi"><span class="kpi-label">Всего</span><span class="kpi-value" id="stat-total">0</span></div>
+      <div class="kpi bad"><span class="kpi-label">На устранении</span><span class="kpi-value" id="stat-active">0</span></div>
+      <div class="kpi critical"><span class="kpi-label">Критических</span><span class="kpi-value" id="stat-critical">0</span></div>
+      <div class="kpi warn"><span class="kpi-label">Просрочено</span><span class="kpi-value" id="stat-overdue">0</span></div>
+      <div class="kpi ok"><span class="kpi-label">Снято</span><span class="kpi-value" id="stat-closed">0</span></div>
+      <div class="kpi"><span class="kpi-label">На карте</span><span class="kpi-value" id="stat-visible">0</span></div>
+      <div class="raion-filter-chip" id="raion-filter-chip" style="display:none" title="Выбрано районов · клик чтобы сбросить">
+        <span class="rfc-icon">📍</span>
+        <span class="rfc-label">Районов:</span>
+        <span class="rfc-count">0</span>
+        <span class="rfc-close" id="raion-filter-reset">×</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ════════════ SIDEBAR ════════════ -->
+  <aside>
+    <div class="section">
+      <div class="section-title">Импорт данных</div>
+      <label class="uploader" id="dropzone">
+        <div class="uploader-icon">↑</div>
+        <div class="uploader-title">CSV или Excel</div>
+        <div class="uploader-sub">42 колонки выгрузки ОАТИ</div>
+        <input type="file" id="file-input" accept=".csv,.xlsx,.xls" />
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" id="replace-mode" />
+        <span>Заменить существующие</span>
+      </label>
+      <div class="btn-row">
+        <button class="btn primary" id="btn-demo">+500 демо</button>
+        <button class="btn" id="btn-export">Экспорт</button>
+        <button class="btn danger" id="btn-clear">Очистить</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Открытые данные Москвы</div>
+      <select id="mos-dataset-select" class="select">
+        <option value="">— выберите датасет —</option>
+      </select>
+      <div class="uploader-sub" id="mos-dataset-desc" style="margin-top:6px;font-size:10.5px;color:var(--text-muted);line-height:1.4"></div>
+      <div class="date-row" style="margin-top:6px">
+        <label>лимит</label>
+        <input type="number" id="mos-limit" value="500" min="100" max="10000" step="100" />
+      </div>
+      <input type="text" id="mos-api-key" class="select" placeholder="API-ключ (опционально)" style="margin-top:5px"/>
+      <div class="btn-row" style="margin-top:7px">
+        <button class="btn primary" id="btn-mos-load">Загрузить с data.mos.ru</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Подложка карты</div>
+      <select id="base-layer-select" class="select"></select>
+      <input type="text" id="dgis-api-key" class="select" placeholder="API-ключ 2GIS" style="margin-top:5px;display:none" />
+      <div class="uploader-sub" id="base-layer-hint" style="margin-top:5px;font-size:10.5px;color:var(--text-muted);line-height:1.4"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">
+        Режим карты
+        <button class="link-btn" id="map-modes-reset">сброс</button>
+      </div>
+      <div class="checks-group" id="map-mode">
+        <label class="check-row active" data-mode="points">
+          <input type="checkbox" checked />
+          <span class="check-icon">•</span>
+          <span>Точки нарушений</span>
+        </label>
+        <label class="check-row" data-mode="clusters">
+          <input type="checkbox" />
+          <span class="check-icon">⊕</span>
+          <span>Кластеры</span>
+        </label>
+        <label class="check-row" data-mode="heat">
+          <input type="checkbox" />
+          <span class="check-icon">◉</span>
+          <span>Теплокарта</span>
+        </label>
+        <label class="check-row" data-mode="h3">
+          <input type="checkbox" />
+          <span class="check-icon">⬣</span>
+          <span>H3-сетка</span>
+        </label>
+        <label class="check-row" data-mode="hotspots">
+          <input type="checkbox" />
+          <span class="check-icon">🔥</span>
+          <span>Hot-spots (Gi*)</span>
+        </label>
+        <label class="check-row" data-mode="inferred">
+          <input type="checkbox" />
+          <span class="check-icon">⊙</span>
+          <span>Виртуальные объекты</span>
+        </label>
+        <label class="check-row" data-mode="choropleth">
+          <input type="checkbox" />
+          <span class="check-icon">▣</span>
+          <span>Хороплет округов</span>
+        </label>
+      </div>
+      <div id="choropleth-options" style="display:none;margin-top:7px">
+        <select id="choropleth-metric" class="select">
+          <option value="density">Плотность нарушений</option>
+          <option value="violations">Активных нарушений</option>
+          <option value="overdue">Просроченных</option>
+          <option value="critical_ratio">Доля активных</option>
+        </select>
+      </div>
+      <div id="h3-options" style="display:none;margin-top:7px">
+        <select id="h3-level" class="select">
+          <option value="auto">Авто (по зуму)</option>
+          <option value="8">Уровень 8 (~460м)</option>
+          <option value="9">Уровень 9 (~170м)</option>
+          <option value="10">Уровень 10 (~65м)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Слои поверх</div>
+      <label class="checkbox-row">
+        <input type="checkbox" id="show-raions" />
+        <span>Показать границы районов</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" id="link-dashboard" />
+        <span>Дашборд по видимой области</span>
+      </label>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Статус <span class="count" id="status-count">·</span></div>
+      <div id="status-filters"></div>
+    </div>
+
+    <div class="section" id="district-filter-section">
+      <div class="section-title">Округа Москвы <button class="link-btn" id="districts-reset" style="display:none">сброс</button></div>
+      <div id="district-filters"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Вид нарушения по ЕКН</div>
+      <div class="multi-select" data-filter="violation_names">
+        <button class="ms-toggle" type="button"><span class="ms-label">Все виды</span><span class="ms-arrow">▾</span></button>
+        <div class="ms-dropdown" style="display:none">
+          <input class="ms-search" placeholder="Поиск…" />
+          <div class="ms-clear-btn"><button class="link-btn ms-clear">Сбросить</button></div>
+          <div class="ms-options"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Вид объекта</div>
+      <div class="multi-select" data-filter="object_kinds">
+        <button class="ms-toggle" type="button"><span class="ms-label">Все объекты</span><span class="ms-arrow">▾</span></button>
+        <div class="ms-dropdown" style="display:none">
+          <input class="ms-search" placeholder="Поиск…" />
+          <div class="ms-clear-btn"><button class="link-btn ms-clear">Сбросить</button></div>
+          <div class="ms-options"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Структурное подразделение</div>
+      <div class="multi-select" data-filter="departments">
+        <button class="ms-toggle" type="button"><span class="ms-label">Все подразделения</span><span class="ms-arrow">▾</span></button>
+        <div class="ms-dropdown" style="display:none">
+          <input class="ms-search" placeholder="Поиск…" />
+          <div class="ms-clear-btn"><button class="link-btn ms-clear">Сбросить</button></div>
+          <div class="ms-options"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Ответственный</div>
+      <div class="multi-select" data-filter="responsibles">
+        <button class="ms-toggle" type="button"><span class="ms-label">Все ответственные</span><span class="ms-arrow">▾</span></button>
+        <div class="ms-dropdown" style="display:none">
+          <input class="ms-search" placeholder="Поиск ФИО…" />
+          <div class="ms-clear-btn"><button class="link-btn ms-clear">Сбросить</button></div>
+          <div class="ms-options"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Балансодержатель</div>
+      <div class="multi-select" data-filter="balance_holders">
+        <button class="ms-toggle" type="button"><span class="ms-label">Все балансодержатели</span><span class="ms-arrow">▾</span></button>
+        <div class="ms-dropdown" style="display:none">
+          <input class="ms-search" placeholder="Поиск…" />
+          <div class="ms-clear-btn"><button class="link-btn ms-clear">Сбросить</button></div>
+          <div class="ms-options"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Подрядчик</div>
+      <div class="multi-select" data-filter="contractors">
+        <button class="ms-toggle" type="button"><span class="ms-label">Все подрядчики</span><span class="ms-arrow">▾</span></button>
+        <div class="ms-dropdown" style="display:none">
+          <input class="ms-search" placeholder="Поиск…" />
+          <div class="ms-clear-btn"><button class="link-btn ms-clear">Сбросить</button></div>
+          <div class="ms-options"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Период обследования</div>
+      <div class="date-row"><label>от</label><input type="date" id="date-from" /></div>
+      <div class="date-row"><label>до</label><input type="date" id="date-to" /></div>
+      <div class="btn-row">
+        <button class="btn" data-quick="30">30 д</button>
+        <button class="btn" data-quick="90">90 д</button>
+        <button class="btn" data-quick="0">всё</button>
+      </div>
+      <label class="checkbox-row" style="margin-top:8px">
+        <input type="checkbox" id="only-overdue" />
+        <span>Только просроченные</span>
+      </label>
+      <label class="checkbox-row">
+        <input type="checkbox" id="only-critical" />
+        <span>Только критические</span>
+      </label>
+    </div>
+  </aside>
+
+  <!-- ════════════ MAP VIEW ════════════ -->
+  <main class="view-map active">
+    <div id="map"></div>
+    <!-- Поиск нарушения на карте: по номеру / адресу / балансодержателю -->
+    <div class="map-search" id="map-search">
+      <div class="map-search-box">
+        <svg class="map-search-icon" viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14"/></svg>
+        <input type="text" id="map-search-input" placeholder="Поиск: номер, адрес, балансодержатель…" autocomplete="off">
+        <button class="map-search-clear" id="map-search-clear" style="display:none" aria-label="Очистить">×</button>
+      </div>
+      <div class="map-search-results" id="map-search-results" style="display:none"></div>
+    </div>
+    <div class="legend" id="legend" style="display:none"><div id="legend-body"></div></div>
+    <div class="empty-state" id="empty-state" style="display:none">
+      <strong>Нет данных</strong>Загрузите выгрузку или нажмите «+500 демо»
+    </div>
+  </main>
+
+  <!-- ════════════ ANALYTICS VIEW ════════════ -->
+  <main class="view-analytics">
+    <div class="dashboard-header">
+      <div>
+        <div class="dashboard-title">Сводный дашборд</div>
+        <div class="dashboard-subtitle">Аналитика нарушений ОАТИ · г. Москва</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="btn btn-icon" id="btn-theme-toggle" title="Переключить тему (тёмная / светлая)" aria-label="Переключить тему">
+          <span class="theme-icon-dark">☀</span>
+          <span class="theme-icon-light">🌙</span>
+        </button>
+        <select id="palette-select" class="palette-select" title="Цветовая палитра интенсивности">
+          <option value="green-red">🟢→🔴 Зелёный-Красный</option>
+          <option value="purple">🟣 Фиолетовая шкала</option>
+        </select>
+        <button class="btn" id="btn-data-quality" title="Показать качество выгруженных данных"><svg class="btn-ico" viewBox="0 0 24 24"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg>Качество данных</button>
+        <button class="btn" id="btn-diagnose" title="Открыть диагностику БД в новой вкладке"><svg class="btn-ico" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 6v6l4 2"/></svg>Диагностика</button>
+        <button class="btn" id="btn-audit" title="Журнал действий пользователей" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h8"/></svg>Журнал</button>
+        <button class="btn" id="btn-users" title="Управление пользователями" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>Пользователи</button>
+        <button class="btn" id="btn-recompute-geo" title="Пересчитать привязку нарушений к округам и районам"><svg class="btn-ico" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg>Пересчитать геопривязку</button>
+        <button class="btn primary" id="btn-export-dashboard"><svg class="btn-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>Экспорт в Excel</button>
+        <button class="btn" id="btn-export-pdf" title="Скачать PDF-отчёт для руководства"><svg class="btn-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>PDF-отчёт</button>
+        <button class="btn" id="btn-layers" title="Пользовательские слои на карте"><svg class="btn-ico" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>Слои</button>
+        <button class="btn" id="btn-share" title="Поделиться ссылкой"><svg class="btn-ico" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>Поделиться</button>
+
+        <!-- Виджет пользователя — рендерится через JS после /auth/status -->
+        <div class="user-widget" id="user-widget">
+          <button class="btn btn-icon" id="btn-login" title="Войти" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></button>
+          <div class="user-info" id="user-info" style="display:none">
+            <div class="user-info-name" id="user-info-name">—</div>
+            <div class="user-info-role" id="user-info-role">—</div>
+          </div>
+          <button class="btn btn-icon" id="btn-change-password" title="Сменить свой пароль" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></button>
+          <button class="btn btn-icon" id="btn-logout" title="Выйти" style="display:none"><svg class="btn-ico" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="dashboard-grid">
+
+      <!-- ═══════════════ ROW 1: KPI · 6 плиток по 2 cols ═══════════════ -->
+      <div class="widget kpi-card col-2 kpi-primary" id="kpi-total-widget">
+        <div class="kpi-card-label">Всего нарушений</div>
+        <div class="kpi-card-value" id="dash-total">0</div>
+        <div class="kpi-card-bar"><div class="kpi-card-fill" style="width:100%;background:var(--accent)"></div></div>
+        <div class="kpi-card-sub" id="dash-total-sub">за всё время</div>
+      </div>
+      <div class="widget kpi-card col-2">
+        <div class="kpi-card-label">На устранении</div>
+        <div class="kpi-card-value" style="color:var(--status-violation)" id="dash-active">0</div>
+        <div class="kpi-card-bar"><div class="kpi-card-fill" id="kpi-prog-active" style="width:0%;background:var(--status-violation)"></div></div>
+        <div class="kpi-card-sub" id="dash-active-pct">— от общего</div>
+      </div>
+      <div class="widget kpi-card col-2">
+        <div class="kpi-card-label">Критических</div>
+        <div class="kpi-card-value" style="color:var(--status-critical)" id="dash-critical">0</div>
+        <div class="kpi-card-bar"><div class="kpi-card-fill" id="kpi-prog-critical" style="width:0%;background:var(--status-critical)"></div></div>
+        <div class="kpi-card-sub" id="dash-critical-pct">— от общего</div>
+      </div>
+      <div class="widget kpi-card col-2">
+        <div class="kpi-card-label">Просрочено</div>
+        <div class="kpi-card-value" style="color:var(--status-warn)" id="dash-overdue">0</div>
+        <div class="kpi-card-bar"><div class="kpi-card-fill" id="kpi-prog-overdue" style="width:0%;background:var(--status-warn)"></div></div>
+        <div class="kpi-card-sub" id="dash-overdue-pct">— активных</div>
+      </div>
+      <div class="widget kpi-card col-2">
+        <div class="kpi-card-label">Снято</div>
+        <div class="kpi-card-value" style="color:var(--status-ok)" id="dash-closed">0</div>
+        <div class="kpi-card-bar"><div class="kpi-card-fill" id="kpi-prog-closed" style="width:0%;background:var(--status-ok)"></div></div>
+        <div class="kpi-card-sub" id="dash-closed-pct">— от общего</div>
+      </div>
+      <div class="widget kpi-card col-2">
+        <div class="kpi-card-label">Темп закрытия · 7д</div>
+        <div class="kpi-card-value" id="dash-velocity">—</div>
+        <div class="kpi-card-trend" id="dash-velocity-trend">
+          <span class="trend-arrow">·</span>
+          <span class="trend-pct">—</span>
+          <span class="trend-label">к пред.</span>
+        </div>
+      </div>
+
+      <!-- ═══════════════ ROW 2: Карта (8) + Топ-районов (4) ═══════════════ -->
+      <div class="widget col-8" id="minimap-widget">
+        <div class="widget-header">
+          <div>
+            <div class="widget-title">География нарушений</div>
+            <div class="widget-subtitle">Интенсивность по округам · клик выделяет</div>
+          </div>
+          <div class="minimap-tabs">
+            <div class="minimap-tab active" data-mm="districts">Округа</div>
+            <div class="minimap-tab" data-mm="raions">Районы</div>
+          </div>
+        </div>
+        <div class="minimap-container">
+          <svg class="minimap-svg" id="minimap-svg" preserveAspectRatio="xMidYMid meet"></svg>
+          <div class="minimap-tooltip" id="minimap-tooltip" style="display:none"></div>
+        </div>
+        <div class="minimap-legend">
+          <span class="minimap-legend-min">мало</span>
+          <div class="minimap-legend-gradient"></div>
+          <span class="minimap-legend-max" id="minimap-max-label">много</span>
+        </div>
+      </div>
+
+      <div class="widget col-4">
+        <div class="widget-header"><div>
+          <div class="widget-title">Районы<span class="list-count" id="raions-count">—</span></div>
+          <div class="widget-subtitle">Все районы · по убыванию нарушений · прокрутка</div>
+        </div></div>
+        <div class="scroll-list-wrap scroll-list-tall">
+          <div class="scroll-list scroll-list-tall-inner" id="raion-leaderboard"></div>
+        </div>
+      </div>
+
+      <!-- ═══════════════ ROW 3: Статусы (объединённый, кликабельный) · Округа · Пиковые часы ═══════════════ -->
+      <div class="widget col-5" id="status-widget">
+        <div class="widget-header"><div>
+          <div class="widget-title">Воронка устранения</div>
+          <div class="widget-subtitle">Путь нарушения от выявления до снятия с контроля · конверсия</div>
+        </div></div>
+        <div class="funnel" id="resolution-funnel"></div>
+      </div>
+
+      <div class="widget col-4">
+        <div class="widget-header"><div>
+          <div class="widget-title">Округа · интенсивность</div>
+          <div class="widget-subtitle">Топ по нарушениям</div>
+        </div></div>
+        <div class="district-breakdown" id="district-breakdown"></div>
+      </div>
+
+      <div class="widget col-3" id="peak-widget">
+        <div class="widget-header"><div>
+          <div class="widget-title">Пиковые часы</div>
+          <div class="widget-subtitle">Топ-5</div>
+        </div></div>
+        <div class="peak-list" id="peak-list"></div>
+      </div>
+
+      <!-- ═══════════════ ROW 4: Динамика проверок (день/неделя/месяц + разбивка + стек/итого) ═══════════════ -->
+      <div class="widget col-12">
+        <div class="widget-header">
+          <div>
+            <div class="widget-title" id="timeline-title">Динамика проверок по месяцам</div>
+            <div class="widget-subtitle" id="timeline-subtitle">Стек по статусам · поток обращений</div>
+          </div>
+          <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+            <div class="widget-tabs">
+              <button class="wtab" data-bucket="day">Дни</button>
+              <button class="wtab" data-bucket="week">Недели</button>
+              <button class="wtab active" data-bucket="month">Месяцы</button>
+            </div>
+            <div class="widget-tabs">
+              <button class="wtab active" data-split="status">Активные / Снято</button>
+              <button class="wtab" data-split="presence">С нар. / Без</button>
+            </div>
+            <div class="widget-tabs">
+              <button class="wtab active" data-tl="stacked">Стек</button>
+              <button class="wtab" data-tl="line">Итого</button>
+            </div>
+          </div>
+        </div>
+        <div class="timeline-scroll" id="timeline-scroll">
+          <canvas id="chart-timeline" height="160"></canvas>
+        </div>
+      </div>
+
+      <!-- ═══════════════ ROW 4b: Когда работают инспекторы (часы + дни недели) ═══════════════ -->
+      <div class="widget col-8">
+        <div class="widget-header">
+          <div>
+            <div class="widget-title">Наработка по часам</div>
+            <div class="widget-subtitle" id="hourly-subtitle">Обследования по времени суток · разбивка на активные и закрытые</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:var(--mono);font-size:10px;color:var(--text-faint);letter-spacing:0.06em;text-transform:uppercase">неделя</span>
+            <select id="week-selector" class="week-select" title="Выбрать неделю для часов и дней недели">
+              <option value="all">все недели</option>
+            </select>
+          </div>
+        </div>
+        <div class="hourly-chart-v2" id="hourly-chart-v2">
+          <div class="hourly-chart-v2-bars" id="hcv-bars">
+            <div class="hcv-workday-bg"></div>
+          </div>
+          <div class="hcv-labels" id="hcv-labels"></div>
+          <div class="hcv-legend">
+            <span class="hcv-legend-item">
+              <span class="hcv-legend-dot" style="background:#ef4444"></span>активные
+            </span>
+            <span class="hcv-legend-item">
+              <span class="hcv-legend-dot" style="background:#22c55e"></span>снято с контроля
+            </span>
+            <span class="hcv-legend-item" style="margin-left:auto;color:var(--text-faint)">
+              синяя зона · рабочий день (8–17)
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="widget col-4">
+        <div class="widget-header">
+          <div>
+            <div class="widget-title">По дням недели</div>
+            <div class="widget-subtitle">Клик по дню → фильтрует часы</div>
+          </div>
+          <button class="weekday-reset" id="weekday-reset" style="display:none">сброс</button>
+        </div>
+        <div id="chart-weekday" class="weekday-chart"></div>
+      </div>
+
+      <!-- ═══════════════ ROW 4c: Activity heatmap 7×24 (col-12, развёрнутый) ═══════════════ -->
+      <div class="widget col-12">
+        <div class="widget-header">
+          <div>
+            <div class="widget-title">Активность · день недели × час</div>
+            <div class="widget-subtitle">Интенсивность обследований по матрице 7 × 24 — видно паттерн рабочей недели</div>
+          </div>
+        </div>
+        <div id="activity-heatmap"></div>
+      </div>
+
+      <!-- ═══════════════ Сравнение периодов (перенесено сюда, после почасовой разбивки) ═══════════════ -->
+      <div class="widget col-12" id="period-compare-widget">
+        <div class="widget-header">
+          <div>
+            <div class="widget-title">Сравнение периодов</div>
+            <div class="widget-subtitle" id="pc-subtitle">Динамика ключевых метрик · период к периоду</div>
+          </div>
+          <div class="widget-tabs" id="pc-preset">
+            <button class="wtab active" data-pc="week">Неделя к неделе</button>
+            <button class="wtab" data-pc="month">Месяц к месяцу</button>
+            <button class="wtab" data-pc="quarter">Квартал к кварталу</button>
+            <button class="wtab" data-pc="year">Год к году</button>
+          </div>
+        </div>
+        <div class="pc-cards" id="pc-cards">
+          <div class="cls-empty">Загрузка…</div>
+        </div>
+      </div>
+
+      <!-- ═══════════════ ROW 4d: Классификация нарушений (тип/вид × округа) ═══════════════ -->
+      <div class="widget col-6">
+        <div class="widget-header"><div>
+          <div class="widget-title">Простые / Грубые · по округам</div>
+          <div class="widget-subtitle">Чёткие количества по каждому округу</div>
+        </div></div>
+        <div class="cls-district-list scroll-list-wrap">
+          <div class="scroll-list" id="classification-type-by-district"></div>
+        </div>
+      </div>
+
+      <div class="widget col-6">
+        <div class="widget-header"><div>
+          <div class="widget-title">Устранимые / Неустранимые · по округам</div>
+          <div class="widget-subtitle">Чёткие количества по каждому округу</div>
+        </div></div>
+        <div class="cls-district-list scroll-list-wrap">
+          <div class="scroll-list" id="classification-kind-by-district"></div>
+        </div>
+      </div>
+
+      <!-- ═══════════════ ROW 5: Разбивка по нарушениям (6) · Комбо «Эффективность» (6) ═══════════════ -->
+      <div class="widget col-6">
+        <div class="widget-header"><div>
+          <div class="widget-title">Разбивка по нарушениям</div>
+          <div class="widget-subtitle">По наименованию ЕКН · интенсивность в цвете палитры</div>
+        </div></div>
+        <div class="scroll-list" id="chart-violation-names"></div>
+      </div>
+
+      <!-- Индекс благополучия города: сводный коэффициент + 4 субиндекса с формулами -->
+      <div class="widget col-6">
+        <div class="widget-header"><div>
+          <div class="widget-title">Индекс благополучия города</div>
+          <div class="widget-subtitle">Сводный коэффициент состояния · 4 субиндекса · видна методика расчёта</div>
+        </div></div>
+        <div class="wellbeing" id="wellbeing-index">
+          <div class="cls-empty">Загрузка…</div>
+        </div>
+      </div>
+
+      <!-- ═══════════════ ROW 6: Подразделения + Объекты ═══════════════ -->
+      <div class="widget col-6">
+        <div class="widget-header"><div>
+          <div class="widget-title">Структурные подразделения</div>
+          <div class="widget-subtitle">Нагрузка по подразделениям · топ-10</div>
+        </div></div>
+        <div class="scroll-list" id="chart-departments"></div>
+      </div>
+
+      <div class="widget col-6">
+        <div class="widget-header"><div>
+          <div class="widget-title">Виды объектов</div>
+          <div class="widget-subtitle">Где фиксируются нарушения · топ-10</div>
+        </div></div>
+        <div class="scroll-list" id="chart-object-kinds"></div>
+      </div>
+
+      <!-- ═══════════════ ROW 7: Виртуальные объекты + улицы ═══════════════ -->
+      <div class="widget col-6">
+        <div class="widget-header"><div>
+          <div class="widget-title">Проблемные точки города</div>
+          <div class="widget-subtitle">Локации, где регулярно возникают одни и те же нарушения — выявлены алгоритмом по координатам нарушений</div>
+        </div></div>
+        <div class="widget-scroll-equal">
+          <table class="data-table" id="inferred-clusters-table">
+            <thead><tr><th>Адрес / тип</th><th>Всего</th><th>Активных</th><th>Просрочка</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="widget col-6">
+        <div class="widget-header"><div>
+          <div class="widget-title">Проблемные улицы<span class="list-count" id="streets-count">—</span></div>
+          <div class="widget-subtitle">Все улицы · по убыванию нарушений · прокрутка</div>
+        </div></div>
+        <div class="scroll-list-wrap widget-scroll-equal">
+          <div class="scroll-list" id="streets-list" style="max-height:none"></div>
+        </div>
+      </div>
+
+      <!-- ═══════════════ ROW 8: Балансодержатели ═══════════════ -->
+      <div class="widget col-12">
+        <div class="widget-header"><div>
+          <div class="widget-title">Балансодержатели<span class="list-count" id="balance-holders-count">—</span></div>
+          <div class="widget-subtitle">Все балансодержатели · по убыванию нарушений · прокрутка</div>
+        </div></div>
+        <div class="scroll-list-wrap">
+          <div class="scroll-list" id="balance-holders-list"></div>
+        </div>
+      </div>
+
+      <!-- ═══════════════ ROW 9: Подрядчики + ответственные ═══════════════ -->
+      <div class="widget col-6">
+        <div class="widget-header"><div>
+          <div class="widget-title">Подрядчики<span class="list-count" id="contractors-count">—</span></div>
+          <div class="widget-subtitle">Все · по убыванию нарушений</div>
+        </div></div>
+        <div class="scroll-list-wrap">
+          <div class="scroll-list" id="contractors-list"></div>
+        </div>
+      </div>
+
+      <div class="widget col-6">
+        <div class="widget-header"><div>
+          <div class="widget-title">Инспекторы<span class="list-count" id="responsibles-count">—</span></div>
+          <div class="widget-subtitle">Все · по убыванию обследований</div>
+        </div></div>
+        <div class="scroll-list-wrap">
+          <div class="scroll-list" id="responsibles-list"></div>
+        </div>
+      </div>
+
+      <!-- ═══════════════ ROW 10: Co-occurrence ═══════════════ -->
+      <div class="widget col-12">
+        <div class="widget-header"><div>
+          <div class="widget-title">Сопутствующие нарушения · co-occurrence</div>
+          <div class="widget-subtitle">Какие типы нарушений чаще всего соседствуют в одной H3-ячейке · Lift &gt; 1.5 = значимая связь</div>
+        </div></div>
+        <table class="data-table" id="cooccurrence-table">
+          <thead><tr><th>Нарушение A</th><th>Нарушение B</th><th>Lift</th><th>Совместных ячеек</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <!-- ═══════════════ ROW 11: Математические модели (методология) ═══════════════ -->
+      <div class="widget col-12">
+        <div class="widget-header"><div>
+          <div class="widget-title">Математические модели</div>
+          <div class="widget-subtitle">Нормализация по округам · индекс рецидива точек · методика композитного индекса</div>
+        </div></div>
+        <div class="models-grid" id="index-models">
+          <div class="cls-empty">Загрузка…</div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- ════════════ LAYERS VIEW (изучение нарушений в рамках слоёв) ════════════ -->
+  <main class="view-layers">
+    <div class="layers-view-wrap">
+      <div class="layers-view-sidebar">
+        <div class="lv-section-title">Мои слои</div>
+        <div class="lv-layers-list" id="lv-layers-list">
+          <div class="cls-empty">Загрузка…</div>
+        </div>
+        <button class="btn primary lv-add-btn" id="lv-add-layer">+ Загрузить слой</button>
+      </div>
+      <div class="layers-view-main">
+        <div id="lv-map" class="lv-map"></div>
+        <div class="lv-stats" id="lv-stats">
+          <div class="lv-placeholder">Выберите слой слева, чтобы увидеть статистику нарушений внутри его зон</div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<aside class="violation-drawer" id="violation-drawer" aria-hidden="true">
+  <div class="vd-header">
+    <div class="vd-header-left">
+      <div class="vd-number" id="vd-number"></div>
+      <div class="vd-title" id="vd-title">Загрузка…</div>
+    </div>
+    <button class="vd-close" id="vd-close" title="Закрыть" aria-label="Закрыть">×</button>
+  </div>
+  <div class="vd-status-row" id="vd-status-row"></div>
+  <div class="vd-body" id="vd-body">
+    <div style="padding:20px;color:var(--text-faint);text-align:center">Загрузка…</div>
+  </div>
+</aside>
+
+<!-- ── Модалка качества данных ── -->
+<div class="modal-overlay" id="data-quality-modal" style="display:none">
+  <div class="modal-content">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title">Качество выгрузки</div>
+        <div class="modal-subtitle" id="dq-subtitle">Полнота ключевых полей · влияет на корректность виджетов</div>
+      </div>
+      <button class="modal-close" id="dq-close" aria-label="Закрыть">×</button>
+    </div>
+    <div class="modal-body" id="dq-body">
+      <div style="padding:40px;text-align:center;color:var(--text-faint)">Загрузка…</div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Модалка нарушений по проблемной точке города (п.2) ── -->
+<div class="modal-overlay" id="cluster-modal" style="display:none">
+  <div class="modal-content" style="max-width:680px">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title" id="cluster-modal-title">Проблемная точка</div>
+        <div class="modal-subtitle">Все нарушения по этому объекту</div>
+      </div>
+      <button class="modal-close" id="cluster-modal-close" aria-label="Закрыть">×</button>
+    </div>
+    <div class="modal-body" id="cluster-modal-body">
+      <div style="padding:40px;text-align:center;color:var(--text-faint)">Загрузка…</div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Модалка пользовательских слоёв ── -->
+<div class="modal-overlay" id="layers-modal" style="display:none">
+  <div class="modal-content" style="max-width:760px">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title">Пользовательские слои</div>
+        <div class="modal-subtitle">Загрузите GeoJSON или CSV · отобразите зоны и точки · анализ вхождения нарушений</div>
+      </div>
+      <button class="modal-close" id="layers-modal-close" aria-label="Закрыть">×</button>
+    </div>
+    <div class="modal-body">
+      <!-- Форма загрузки -->
+      <div class="layer-upload">
+        <div class="layer-upload-row">
+          <input type="text" id="layer-name-input" placeholder="Название слоя, напр. «Парковые территории»" class="layer-input">
+          <label class="btn primary layer-file-btn">
+            Выбрать файл
+            <input type="file" id="layer-file-input" accept=".geojson,.json,.csv,.xlsx,.xls" style="display:none">
+          </label>
+        </div>
+        <div class="layer-upload-hint">
+          Поддерживаются: <b>GeoJSON</b>, <b>CSV</b> (lat/lon или формат data.mos.ru с колонкой «Геоданные»), <b>Excel</b> (.xlsx).
+          Файлы Apple Numbers — экспортируйте в CSV/Excel.
+          <span id="layer-file-name" class="layer-file-name"></span>
+        </div>
+        <button class="btn primary" id="layer-upload-btn" style="display:none;margin-top:10px">Загрузить слой</button>
+      </div>
+      <!-- Список слоёв -->
+      <div class="layers-list" id="layers-list">
+        <div class="cls-empty">Загрузка…</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Модалка журнала аудита ── -->
+<div class="modal-overlay" id="audit-modal" style="display:none">
+  <div class="modal-content" style="max-width:900px">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title">Журнал действий</div>
+        <div class="modal-subtitle">Кто и что делал в системе · только для администраторов</div>
+      </div>
+      <button class="modal-close" id="audit-close" aria-label="Закрыть">×</button>
+    </div>
+    <div class="modal-body" id="audit-body">
+      <div style="padding:40px;text-align:center;color:var(--text-faint)">Загрузка…</div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Модалка «Поделиться» ── -->
+<div class="modal-overlay" id="share-modal" style="display:none">
+  <div class="modal-content" style="max-width:480px">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title">Поделиться</div>
+        <div class="modal-subtitle">Снепшот или ссылка на платформу</div>
+      </div>
+      <button class="modal-close" id="share-close" aria-label="Закрыть">×</button>
+    </div>
+    <div class="modal-body" id="share-body">
+      <!-- Выбор типа -->
+      <div class="share-options" id="share-options">
+        <button class="share-option" id="share-opt-snapshot">
+          <div class="share-option-icon">📸</div>
+          <div class="share-option-text">
+            <div class="share-option-title">Снепшот</div>
+            <div class="share-option-desc">Застывшие данные на сейчас. Открывается без входа — для отчётов, начальству, в другой отдел.</div>
+          </div>
+        </button>
+        <button class="share-option" id="share-opt-live">
+          <div class="share-option-icon">🔗</div>
+          <div class="share-option-text">
+            <div class="share-option-title">Ссылка на платформу</div>
+            <div class="share-option-desc">Живые актуальные данные. Требует входа — для коллег с аккаунтом.</div>
+          </div>
+        </button>
+      </div>
+
+      <!-- Форма снепшота -->
+      <div class="share-snapshot-form" id="share-snapshot-form" style="display:none">
+        <div class="login-field">
+          <label for="snapshot-title">Название (необязательно)</label>
+          <input type="text" id="snapshot-title" placeholder="Напр.: Нарушения ВАО, май 2026" />
+        </div>
+        <div class="login-field">
+          <label for="snapshot-expire">Срок действия</label>
+          <select id="snapshot-expire">
+            <option value="7">7 дней</option>
+            <option value="30" selected>30 дней</option>
+            <option value="90">90 дней</option>
+            <option value="0">Бессрочно</option>
+          </select>
+        </div>
+        <button class="btn primary login-submit" id="snapshot-create">Создать ссылку-снепшот</button>
+        <button class="btn" id="share-back" style="width:100%;margin-top:8px">← Назад</button>
+      </div>
+
+      <!-- Результат — готовая ссылка -->
+      <div class="share-result" id="share-result" style="display:none">
+        <div class="share-result-label" id="share-result-label">Ссылка готова:</div>
+        <div class="share-link-box">
+          <input type="text" id="share-link-input" readonly />
+          <button class="btn primary" id="share-copy">Копировать</button>
+        </div>
+        <div class="share-result-hint" id="share-result-hint"></div>
+        <button class="btn" id="share-done" style="width:100%;margin-top:12px">Готово</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Модалка управления пользователями (только админ) ── -->
+<div class="modal-overlay" id="users-modal" style="display:none">
+  <div class="modal-content" style="max-width:780px">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title">Пользователи</div>
+        <div class="modal-subtitle">Создание, редактирование, удаление аккаунтов</div>
+      </div>
+      <button class="modal-close" id="users-close" aria-label="Закрыть">×</button>
+    </div>
+    <div class="modal-body" id="users-body">
+      <div style="margin-bottom:12px">
+        <button class="btn primary" id="btn-user-new">+ Создать пользователя</button>
+      </div>
+      <div id="users-list">
+        <div style="padding:20px;text-align:center;color:var(--text-faint)">Загрузка…</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Модалка создания/редактирования пользователя ── -->
+<div class="modal-overlay" id="user-form-modal" style="display:none">
+  <div class="modal-content" style="max-width:420px">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title" id="user-form-title">Новый пользователь</div>
+      </div>
+      <button class="modal-close" id="user-form-close" aria-label="Закрыть">×</button>
+    </div>
+    <div class="modal-body">
+      <form id="user-form" autocomplete="off">
+        <input type="hidden" id="user-form-id" />
+        <div class="login-field">
+          <label for="user-form-username">Логин <span style="color:var(--status-violation)">*</span></label>
+          <input type="text" id="user-form-username" required minlength="3" maxlength="32"
+                 placeholder="ivanov" autocomplete="off" />
+          <div class="form-hint">Латиница, цифры, _ . -  (3-32 символа)</div>
+        </div>
+        <div class="login-field">
+          <label for="user-form-fullname">Полное имя</label>
+          <input type="text" id="user-form-fullname" maxlength="255" placeholder="Иванов И.И." />
+        </div>
+        <div class="login-field">
+          <label for="user-form-email">Email</label>
+          <input type="email" id="user-form-email" maxlength="255" placeholder="i.ivanov@oati.mos.ru" />
+        </div>
+        <div class="login-field">
+          <label for="user-form-password">
+            Пароль <span id="user-form-password-required" style="color:var(--status-violation)">*</span>
+            <span id="user-form-password-hint" style="display:none;font-weight:normal;color:var(--text-faint)">(оставь пустым чтобы не менять)</span>
+          </label>
+          <input type="password" id="user-form-password" minlength="8" maxlength="128" autocomplete="new-password" />
+          <div class="form-hint">Минимум 8 символов</div>
+        </div>
+        <div class="login-field">
+          <label for="user-form-role">Роль</label>
+          <select id="user-form-role">
+            <option value="user">Пользователь — только просмотр</option>
+            <option value="admin">Администратор — все права</option>
+          </select>
+        </div>
+        <div class="login-field" id="user-form-active-row" style="display:none">
+          <label class="checkbox-row">
+            <input type="checkbox" id="user-form-active" checked />
+            <span>Активен (может входить)</span>
+          </label>
+        </div>
+        <div id="user-form-error" class="login-error" style="display:none"></div>
+        <button class="btn primary login-submit" type="submit" id="user-form-submit">Сохранить</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ── Модалка смены своего пароля ── -->
+<div class="modal-overlay" id="password-modal" style="display:none">
+  <div class="modal-content" style="max-width:400px">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title">Сменить пароль</div>
+        <div class="modal-subtitle">Введите старый и новый пароли</div>
+      </div>
+      <button class="modal-close" id="password-close" aria-label="Закрыть">×</button>
+    </div>
+    <div class="modal-body">
+      <form id="password-form" autocomplete="off">
+        <div class="login-field">
+          <label for="password-old">Текущий пароль</label>
+          <input type="password" id="password-old" required autocomplete="current-password" />
+        </div>
+        <div class="login-field">
+          <label for="password-new">Новый пароль</label>
+          <input type="password" id="password-new" required minlength="8" maxlength="128" autocomplete="new-password" />
+          <div class="form-hint">Минимум 8 символов</div>
+        </div>
+        <div class="login-field">
+          <label for="password-confirm">Новый пароль ещё раз</label>
+          <input type="password" id="password-confirm" required minlength="8" autocomplete="new-password" />
+        </div>
+        <div id="password-error" class="login-error" style="display:none"></div>
+        <button class="btn primary login-submit" type="submit" id="password-submit">Сменить пароль</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ── Модалка входа + регистрации ── -->
+<div class="modal-overlay" id="login-modal" style="display:none">
+  <div class="modal-content" style="max-width:380px">
+    <div class="modal-header">
+      <div>
+        <div class="modal-title" id="login-title">Вход в систему</div>
+        <div class="modal-subtitle">ОАТИ · Геоаналитика</div>
+      </div>
+      <button class="modal-close" id="login-close" aria-label="Закрыть">×</button>
+    </div>
+    <form class="modal-body" id="login-form" autocomplete="on">
+      <div class="login-field">
+        <label for="login-username">Логин</label>
+        <input type="text" id="login-username" autocomplete="username" required />
+      </div>
+      <!-- Поля только для режима регистрации (показываются динамически) -->
+      <div class="login-field register-only" style="display:none">
+        <label for="login-fullname">Полное имя</label>
+        <input type="text" id="login-fullname" maxlength="255" placeholder="Иванов И.И." autocomplete="name" />
+      </div>
+      <div class="login-field register-only" style="display:none">
+        <label for="login-email">Email <span style="color:var(--text-faint);font-weight:normal">(необязательно)</span></label>
+        <input type="email" id="login-email" maxlength="255" autocomplete="email" />
+      </div>
+      <div class="login-field">
+        <label for="login-password">Пароль</label>
+        <input type="password" id="login-password" autocomplete="current-password" required minlength="8" />
+        <div class="form-hint register-only" style="display:none">Минимум 8 символов</div>
+      </div>
+      <div class="login-error" id="login-error" style="display:none"></div>
+      <button type="submit" class="btn primary login-submit" id="login-submit">Войти</button>
+      <!-- Переключатель между вход/регистрация (показывается только если регистрация разрешена) -->
+      <div class="login-switch" id="login-switch-row" style="display:none;margin-top:14px;text-align:center;font-size:12px">
+        <span id="login-switch-text">Ещё нет аккаунта?</span>
+        <a href="#" id="login-switch-link" style="color:var(--accent);margin-left:6px">Зарегистрироваться</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<script type="module" src="/js/main.js?v=20260561"></script>
+</body>
+</html>

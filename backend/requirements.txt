@@ -1,0 +1,24 @@
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+sqlalchemy==2.0.36
+pandas==2.2.3
+openpyxl==3.1.5
+python-multipart==0.0.12
+pydantic==2.9.2
+numpy==2.1.3
+h3==4.1.2
+scikit-learn==1.5.2
+httpx==0.27.2
+# Генерация PDF-отчётов для руководства
+reportlab==4.2.5
+# PostgreSQL driver (опционально — если DATABASE_URL=postgresql://...)
+psycopg[binary]==3.2.3
+# Миграции БД (для перехода со SQLite на Postgres)
+alembic==1.13.3
+# Аутентификация
+passlib[bcrypt]==1.7.4
+python-jose[cryptography]==3.3.0
+# bcrypt 4.1+ удалили __about__ атрибут который читает passlib 1.7.4.
+# Чтобы не было WARNING "error reading bcrypt version" и иногда более серьёзных сбоев,
+# пиним bcrypt к версии до этого breaking change.
+bcrypt==4.0.1

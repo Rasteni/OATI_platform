@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Снепшот · ОАТИ Геоаналитика</title>
+  <link rel="stylesheet" href="/styles.css?v=20260554" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    .snap-banner {
+      background: var(--accent-glow);
+      border-bottom: 1px solid var(--accent);
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--text);
+    }
+    .snap-banner .snap-badge {
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      background: var(--accent);
+      color: #fff;
+      padding: 3px 8px;
+      border-radius: 4px;
+    }
+    .snap-banner .snap-meta { color: var(--text-muted); font-size: 11px; }
+    .snap-container { padding: 20px; max-width: 1600px; margin: 0 auto; }
+    .snap-loading, .snap-error {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; min-height: 60vh; gap: 12px;
+      color: var(--text-muted);
+    }
+    .snap-error { color: var(--status-violation); }
+    #snap-map { height: 600px; border-radius: var(--radius); margin-bottom: 16px; }
+    /* Страница снепшота прокручивается целиком (карта + KPI + виджеты) */
+    html, body { overflow-y: auto; height: auto; min-height: 100%; }
+  </style>
+</head>
+<body>
+  <div class="snap-banner">
+    <span class="snap-badge">Снепшот</span>
+    <div style="flex:1">
+      <div id="snap-title">Загрузка…</div>
+      <div class="snap-meta" id="snap-meta"></div>
+    </div>
+    <a href="/" class="btn" style="text-decoration:none">Открыть платформу →</a>
+  </div>
+
+  <div class="snap-container" id="snap-content">
+    <div class="snap-loading">
+      <div class="spinner"></div>
+      <span>Загрузка снепшота…</span>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/snapshot.js?v=20260554"></script>
+</body>
+</html>
